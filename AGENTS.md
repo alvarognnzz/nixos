@@ -9,7 +9,7 @@ E86y2k. Documentación para humanos: `README.md`.
 | Host (`hosts/<nombre>`) | Equipo | Notas |
 |---|---|---|
 | `laptop` | Lenovo Yoga, Ryzen AI 350 / Radeon 860M, wifi MT7925 | auto-cpufreq, tapa = apagar, arreglo de resume del wifi |
-| `pc` | Sobremesa, CPU y GPU AMD (**no** Nvidia) | `hardware-configuration.nix` es un **marcador** hasta instalar en el PC |
+| `pc` | Sobremesa MSI, CPU Intel + GPU AMD, arranque BIOS/legacy con **GRUB** (sin UEFI ni LUKS) | `hardware-configuration.nix` generado para esta máquina |
 
 El nombre del host = carpeta en `hosts/` = entrada en `nixosConfigurations` = hostname.
 
