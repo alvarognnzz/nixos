@@ -35,6 +35,7 @@
         grubDevice = null;           # p. ej. "/dev/nvme0n1" cuando bootloader = "grub"
         wallpaper = theme.wallpaper;
         monitors = [ ];
+        keymap = vars.keymap;        # distribución de teclado (Hyprland y consola)
       };
 
       # Una máquina = módulos comunes + hosts/<nombre>/ + home-manager.

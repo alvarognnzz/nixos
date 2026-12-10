@@ -18,5 +18,13 @@
   # Rellénalo tras instalar, con los nombres de `hyprctl monitors`. Ejemplo:
   #   { output = "DP-1";     mode = "2560x1440@165"; position = "0x0";    scale = 1; }
   #   { output = "HDMI-A-1"; mode = "1920x1080@60";  position = "2560x0"; scale = 1; }
-  monitors = [ ];
+  # `workspaces` (opcional): escritorios fijos en esa pantalla; el primero es el inicial.
+  # 1080p a la izquierda; 2K a 165 Hz y 125 % en el centro (2560/1.25 = 2048x1152 lógicos).
+  monitors = [
+    { output = "HDMI-A-1"; mode = "1920x1080@60";  position = "0x0";    scale = 1;    workspaces = [ 1 2 3 4 5 ]; }
+    { output = "DP-2";     mode = "2560x1440@165"; position = "1920x0"; scale = 1.25; workspaces = [ 6 7 8 9 10 ]; }
+  ];
+
+  # Distribución de teclado (Hyprland y consola). Por defecto, la de vars en flake.nix.
+  keymap = "us";
 }

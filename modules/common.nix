@@ -53,7 +53,7 @@
     LC_MEASUREMENT = vars.extraLocale;
     LC_PAPER = vars.extraLocale;
   };
-  console.keyMap = vars.keymap;
+  console.keyMap = host.keymap;
 
   # ---------------------------------------------------------------- Usuario
   users.users.${vars.username} = {

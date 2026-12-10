@@ -85,6 +85,10 @@ in
 ${lib.concatMapStrings (m: "    " + ''
   hl.monitor({ output = "${m.output}", mode = "${m.mode}", position = "${m.position}", scale = ${toString m.scale} })
 '') host.monitors}
+    -- Escritorios fijos por pantalla (monitors.*.workspaces; el primero es el inicial)
+${lib.concatMapStrings (m: lib.concatImapStrings (i: ws: "    " + ''
+  hl.workspace_rule({ workspace = "${toString ws}", monitor = "${m.output}", default = ${lib.boolToString (i == 1)} })
+'') (m.workspaces or [ ])) host.monitors}
 
     -------------------------------------------------------------- Entorno
     hl.env("XCURSOR_SIZE", "24")
@@ -167,7 +171,7 @@ ${lib.concatMapStrings (m: "    " + ''
     -------------------------------------------------------------- Teclado / touchpad
     hl.config({
       input = {
-        kb_layout = "es",
+        kb_layout = "${host.keymap}",
         kb_options = "compose:caps",
         repeat_rate = 40,
         repeat_delay = 250,
