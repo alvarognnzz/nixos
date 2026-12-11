@@ -260,7 +260,10 @@ in
         lock_cmd = "pidof hyprlock || hyprlock";
         before_sleep_cmd = "loginctl lock-session";
       };
-      listener = [
+      # PC: solo suspender a los 15 min. Portátil: brillo, bloqueo y pantalla negra.
+      listener = if !host.isLaptop then [
+        { timeout = 900; on-timeout = "systemctl suspend"; }
+      ] else [
         # 2,5 min: bajar brillo
         {
           timeout = 150;

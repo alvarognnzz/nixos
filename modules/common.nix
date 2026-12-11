@@ -3,6 +3,22 @@
 # El escritorio y los dotfiles están en ../home
 { pkgs, lib, vars, host, ... }:
 
+let
+  # Instala AppImages en ~/Applications y crea su entrada .desktop (rofi, menús…)
+  appimage-install = pkgs.writeShellApplication {
+    name = "appimage-install";
+    runtimeInputs = with pkgs; [
+      appimage-run
+      coreutils
+      findutils
+      gawk
+      gnused
+      file
+      desktop-file-utils
+    ];
+    text = builtins.readFile ./scripts/appimage-install.sh;
+  };
+in
 {
   # ---------------------------------------------------------------- Arranque
   # UEFI (systemd-boot) por defecto; las máquinas con arranque BIOS/legacy
@@ -121,6 +137,9 @@
     monospace = [ "JetBrainsMono Nerd Font" ];
     emoji = [ "Noto Color Emoji" ];
   };
+  # Stem darkening de FreeType: trazo más grueso y oscuro (más parecido a Windows/macOS)
+  environment.sessionVariables.FREETYPE_PROPERTIES =
+    "cff:no-stem-darkening=0 autofitter:no-stem-darkening=0 type1:no-stem-darkening=0 t1cid:no-stem-darkening=0";
 
   # ---------------------------------------------------------------- Programas del sistema
   nixpkgs.config.allowUnfree = true;
@@ -138,6 +157,8 @@
     usbutils
     file
     tree
+    appimage-install # instala AppImages en ~/Applications con entrada .desktop
+    gearlever # gestor gráfico de AppImages (mueve a ~/Applications e integra)
   ];
 
   # Electron/Chromium en Wayland nativo
@@ -145,6 +166,22 @@
 
   virtualisation.docker.enable = true;
   programs.nix-ld.enable = true; # binarios precompilados (mise, VS Code extensions, etc.)
+  # Librerías extra para binarios gráficos descargados (p. ej. Godot de ~/Downloads)
+  programs.nix-ld.libraries = with pkgs; [
+    fontconfig freetype
+    libGL vulkan-loader
+    libxkbcommon wayland
+    xorg.libX11 xorg.libXcursor xorg.libXinerama xorg.libXrandr
+    xorg.libXi xorg.libXext xorg.libXrender
+    alsa-lib libpulseaudio
+    dbus udev
+  ];
+
+  # AppImages: `appimage-run` + registro binfmt para ejecutarlos directamente
+  programs.appimage = {
+    enable = true;
+    binfmt = true;
+  };
 
   # ---------------------------------------------------------------- Nix
   nix.settings = {

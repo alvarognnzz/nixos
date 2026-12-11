@@ -149,6 +149,9 @@ ${lib.concatMapStrings (m: lib.concatImapStrings (i: ws: "    " + ''
         disable_splash_rendering = true,
         key_press_enables_dpms = true,
         mouse_move_enables_dpms = true,
+        -- Si una ventana pide foco (p. ej. Chrome abre/activa Nautilus en otro
+        -- escritorio), saltar a su escritorio y enfocarla
+        focus_on_activate = true,
       },
       cursor = { hide_on_key_press = true },
     })
