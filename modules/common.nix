@@ -123,6 +123,23 @@ in
 
   # Impresoras
   services.printing.enable = true;
+  # mDNS: descubrir impresoras y resolver nombres .local
+  services.avahi = {
+    enable = true;
+    nssmdns4 = true;
+    openFirewall = true;
+  };
+  # Brother DCP-T580DW (wifi), sin driver (IPP Everywhere)
+  hardware.printers = {
+    ensurePrinters = [{
+      name = "Brother_DCP-T580DW";
+      location = "Casa";
+      deviceUri = "ipp://BRWC8A3E8F2DBA6.local/ipp/print";
+      model = "everywhere";
+      ppdOptions.PageSize = "A4";
+    }];
+    ensureDefaultPrinter = "Brother_DCP-T580DW";
+  };
 
   # ---------------------------------------------------------------- Fuentes
   fonts.packages = with pkgs; [
@@ -175,6 +192,8 @@ in
     xorg.libXi xorg.libXext xorg.libXrender
     alsa-lib libpulseaudio
     dbus udev
+    libdecor        # decoraciones de ventana en Wayland
+    speechd-minimal # text-to-speech (TTS) de Godot
   ];
 
   # AppImages: `appimage-run` + registro binfmt para ejecutarlos directamente
