@@ -31,8 +31,7 @@ in
     qbittorrent
     audacity
 
-    # Terminal y CLI
-    gh
+    # Terminal y CLI (gh se instala con programs.gh)
     eza
     bat
     fd
@@ -75,6 +74,12 @@ in
   programs.zoxide.enable = true;
   programs.fzf.enable = true;
   programs.git.enable = true;
+  # gh como gestor de credenciales de git (el config de git es de solo lectura,
+  # así que `gh auth setup-git` no puede escribirlo)
+  programs.gh = {
+    enable = true;
+    gitCredentialHelper.enable = true;
+  };
 
   # ------------------------------------------------------------ Terminal (foot)
   # Misma config que tienes en Omarchy, con los colores del tema
