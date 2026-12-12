@@ -10,4 +10,4 @@
   `Exclusive` mientras ese popup está abierto (añadir el popup a esa condición).
 - No recrear las filas que contienen inputs mientras el usuario escribe (p. ej. refrescos
   periódicos de un `Repeater`): se pierde el foco y el texto.
-- Tras cambiar la barra: `nixos-rebuild switch --flake ~/nixos#nixos` y reiniciar quickshell.
+- Tras cambiar la barra: `sudo nixos-rebuild switch --flake ~/nixos` (elige `laptop`/`pc` por hostname) y reiniciar quickshell.

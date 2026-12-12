@@ -85,6 +85,18 @@ in
 ${lib.concatMapStrings (m: "    " + ''
   hl.monitor({ output = "${m.output}", mode = "${m.mode}", position = "${m.position}", scale = ${toString m.scale} })
 '') host.monitors}
+    -- Ajustes guardados desde el menú de pantallas de la barra (quickshell.nix). Van
+    -- después de los de host.nix, así que mandan. El fichero devuelve la pantalla principal.
+    local displaysPrimary = nil
+    do
+      local path = os.getenv("HOME") .. "/.config/hypr/monitors.lua"
+      local f = io.open(path, "r")
+      if f then
+        f:close()
+        local ok, res = pcall(dofile, path)
+        if ok and type(res) == "string" then displaysPrimary = res end
+      end
+    end
     -- Escritorios fijos por pantalla (monitors.*.workspaces; el primero es el inicial)
 ${lib.concatMapStrings (m: lib.concatImapStrings (i: ws: "    " + ''
   hl.workspace_rule({ workspace = "${toString ws}", monitor = "${m.output}", default = ${lib.boolToString (i == 1)} })
@@ -105,6 +117,9 @@ ${lib.concatMapStrings (m: lib.concatImapStrings (i: ws: "    " + ''
       hl.exec_cmd("swaybg -m fill -i ${host.wallpaper}")        -- fondo (hosts/<nombre>/host.nix)
       hl.exec_cmd("${pkgs.hyprpolkitagent}/libexec/hyprpolkitagent")
       hl.exec_cmd("micmute --sync")                             -- LED del micro a juego al entrar
+      if displaysPrimary then                                   -- empezar en la pantalla principal
+        hl.dispatch(hl.dsp.focus({ monitor = displaysPrimary }))
+      end
     end)
 
     -------------------------------------------------------------- Aspecto (tema Wallhaven E86y2k)

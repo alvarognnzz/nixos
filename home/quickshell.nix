@@ -1,5 +1,5 @@
 # Barra superior con Quickshell: simple, con los colores del tema.
-#   izquierda: lanzador + escritorios | centro: fecha y hora | derecha: red, bluetooth, volumen, batería, apagado
+#   izquierda: lanzador + escritorios | centro: fecha y hora | derecha: pantallas, red, bluetooth, volumen, batería, apagado
 # Se genera en ~/.config/quickshell/shell.qml y se arranca desde Hyprland con `qs`.
 { pkgs, lib, theme, ... }:
 
@@ -156,6 +156,266 @@ in
 
       // ---- Reloj ----
       SystemClock { id: clock; precision: SystemClock.Minutes }
+
+      // ---- Pantallas (menú de la barra) ----
+      // Lee `hyprctl monitors -j`, aplica con `hyprctl eval` (hl.monitor) y, si se confirma
+      // antes de la cuenta atrás, lo guarda en ~/.config/hypr/monitors.lua, que hyprland.lua
+      // carga al arrancar. Si no se confirma, vuelve a lo que había.
+      Scope {
+        id: disp
+        property var mons: []          // ajustes elegidos en el menú
+        property var loaded: []        // lo que está puesto ahora (última lectura)
+        property string primary: ""
+        property string loadedPrimary: ""
+        property int sel: 0
+        property bool dirty: false
+        property string err: ""
+        property var backup: null      // { mons, primary } de antes de aplicar
+        property int countdown: 0      // > 0: esperando a que se confirme
+        property string screenName: "" // pantalla en la que se abrió el menú
+        readonly property var scaleOptions: [1, 1.25, 1.5, 1.6, 2, 2.5, 3]
+        readonly property var relNames: ({ left: "Left", right: "Right", above: "Above", below: "Below" })
+        readonly property var pos: layout(mons, primary)
+
+        function copy(v) { return JSON.parse(JSON.stringify(v)) }
+
+        function byName(list, name) {
+          for (var i = 0; i < list.length; i++) if (list[i].name === name) return list[i]
+          return null
+        }
+
+        // Tamaño lógico (el que usan las posiciones de Hyprland)
+        function logical(m) {
+          var p = m.res.split("x"), w = +p[0], h = +p[1]
+          if (m.transform % 2 === 1) { var t = w; w = h; h = t }
+          return { w: Math.round(w / m.scale), h: Math.round(h / m.scale) }
+        }
+
+        function hzLabel(hz) {
+          var f = parseFloat(hz)
+          return (Math.abs(f - Math.round(f)) < 0.005 ? String(Math.round(f)) : f.toFixed(2)) + " Hz"
+        }
+        function scaleLabel(s) { return String(Math.round(s * 100) / 100) }
+
+        // Posición de cada pantalla: la principal en el origen y el resto pegadas a su
+        // lado; si hay varias en el mismo lado, se van encadenando. Luego todo se
+        // desplaza para que no quede ninguna coordenada negativa.
+        function layout(list, prim) {
+          var out = {}
+          var P = byName(list, prim) || list[0]
+          if (!P) return out
+          var pl = logical(P)
+          out[P.name] = { x: 0, y: 0, w: pl.w, h: pl.h }
+          var g = { left: [], right: [], above: [], below: [] }
+          for (var i = 0; i < list.length; i++) if (list[i] !== P) g[list[i].rel].push(list[i])
+          g.right.sort(function (a, b) { return a.x - b.x })
+          g.left.sort(function (a, b) { return b.x - a.x })
+          g.below.sort(function (a, b) { return a.y - b.y })
+          g.above.sort(function (a, b) { return b.y - a.y })
+          var c = pl.w
+          g.right.forEach(function (m) { var l = logical(m); out[m.name] = { x: c, y: 0, w: l.w, h: l.h }; c += l.w })
+          c = 0
+          g.left.forEach(function (m) { var l = logical(m); c -= l.w; out[m.name] = { x: c, y: 0, w: l.w, h: l.h } })
+          c = pl.h
+          g.below.forEach(function (m) { var l = logical(m); out[m.name] = { x: Math.round((pl.w - l.w) / 2), y: c, w: l.w, h: l.h }; c += l.h })
+          c = 0
+          g.above.forEach(function (m) { var l = logical(m); c -= l.h; out[m.name] = { x: Math.round((pl.w - l.w) / 2), y: c, w: l.w, h: l.h } })
+          var minX = 0, minY = 0
+          for (var k in out) { minX = Math.min(minX, out[k].x); minY = Math.min(minY, out[k].y) }
+          for (var n in out) { out[n].x -= minX; out[n].y -= minY }
+          return out
+        }
+
+        function monLine(m, x, y) {
+          return "hl.monitor({ output = \"" + m.name + "\", mode = \"" + m.res + "@" + m.hz
+               + "\", position = \"" + x + "x" + y + "\", scale = " + m.scale
+               + (m.transform ? ", transform = " + m.transform : "") + " })\n"
+        }
+
+        // Lua con la distribución elegida (o, con raw, con las posiciones tal cual)
+        function luaFor(list, prim, raw) {
+          var p = raw ? null : layout(list, prim), s = ""
+          for (var i = 0; i < list.length; i++) {
+            var m = list[i]
+            s += raw ? monLine(m, m.x, m.y) : monLine(m, p[m.name].x, p[m.name].y)
+          }
+          return s
+        }
+        function focusLua(prim) {
+          return prim ? "hl.dispatch(hl.dsp.focus({ monitor = \"" + prim + "\" }))\n" : ""
+        }
+
+        function load() { if (!loadProc.running) loadProc.running = true }
+
+        function parse(json, saved) {
+          var raw = JSON.parse(json), list = []
+          for (var i = 0; i < raw.length; i++) {
+            var r = raw[i]
+            if (r.disabled) continue
+            var hzMap = {}, resList = []
+            for (var j = 0; j < r.availableModes.length; j++) {
+              var mm = /^(\d+x\d+)@([\d.]+)Hz$/.exec(r.availableModes[j])
+              if (!mm) continue
+              if (!hzMap[mm[1]]) { hzMap[mm[1]] = []; resList.push(mm[1]) }
+              if (hzMap[mm[1]].indexOf(mm[2]) === -1) hzMap[mm[1]].push(mm[2])
+            }
+            var res = r.width + "x" + r.height
+            if (!hzMap[res]) { hzMap[res] = [r.refreshRate.toFixed(2)]; resList.push(res) }
+            resList.sort(function (a, b) {
+              var pa = a.split("x"), pb = b.split("x")
+              return pb[0] * pb[1] - pa[0] * pa[1] || pb[0] - pa[0]
+            })
+            for (var k in hzMap) hzMap[k].sort(function (a, b) { return parseFloat(b) - parseFloat(a) })
+            var hz = hzMap[res][0]
+            hzMap[res].forEach(function (h) {
+              if (Math.abs(parseFloat(h) - r.refreshRate) < Math.abs(parseFloat(hz) - r.refreshRate)) hz = h
+            })
+            list.push({ name: r.name, desc: r.description || r.name, resList: resList, hzMap: hzMap,
+                        res: res, hz: hz, scale: r.scale, transform: r.transform,
+                        x: r.x, y: r.y, rel: "right" })
+          }
+          // Principal: la guardada, si sigue conectada; si no, la de arriba a la izquierda
+          var prim = byName(list, saved) ? saved : ""
+          if (!prim && list.length) {
+            var best = list[0]
+            list.forEach(function (m) { if (m.x + m.y < best.x + best.y) best = m })
+            prim = best.name
+          }
+          // Lado de cada pantalla respecto a la principal, según dónde está ahora
+          var P = byName(list, prim)
+          list.forEach(function (m) {
+            if (m === P) return
+            var a = logical(m), b = logical(P)
+            var dx = (m.x + a.w / 2) - (P.x + b.w / 2), dy = (m.y + a.h / 2) - (P.y + b.h / 2)
+            m.rel = Math.abs(dx) / (a.w + b.w) >= Math.abs(dy) / (a.h + b.h)
+                  ? (dx >= 0 ? "right" : "left") : (dy >= 0 ? "below" : "above")
+          })
+          loaded = copy(list)
+          loadedPrimary = prim
+          if (!dirty || countdown > 0) {
+            var cur = mons.length && sel < mons.length ? mons[sel].name : ""
+            mons = list
+            primary = prim
+            var idx = 0
+            list.forEach(function (m, i) { if (m.name === cur) idx = i })
+            sel = idx
+            dirty = false
+          }
+        }
+
+        // Cambia un ajuste de la pantalla i
+        // (se crean objetos nuevos para que las vistas noten el cambio)
+        function set(i, key, val) {
+          var list = mons.slice(), m = Object.assign({}, list[i])
+          m[key] = val
+          if (key === "res" && m.hzMap[val].indexOf(m.hz) === -1) m.hz = m.hzMap[val][0]
+          list[i] = m
+          mons = list
+          dirty = true
+          err = ""
+        }
+        function setPrimary(name) {
+          if (name === primary) return
+          // La antigua principal pasa al lado contrario de donde estaba la nueva
+          var opp = { left: "right", right: "left", above: "below", below: "above" }
+          var list = mons.slice(), nw = byName(list, name)
+          for (var i = 0; i < list.length; i++) {
+            if (list[i].name === primary && nw) {
+              list[i] = Object.assign({}, list[i])
+              list[i].rel = opp[nw.rel]
+            }
+          }
+          primary = name
+          mons = list
+          dirty = true
+          err = ""
+        }
+        function reset() { dirty = false; err = ""; mons = copy(loaded); primary = loadedPrimary }
+
+        function run(lua, kind) {
+          evalProc.kind = kind
+          evalProc.command = ["hyprctl", "eval", lua]
+          evalProc.running = true
+        }
+        function apply() {
+          if (evalProc.running) return
+          backup = { mons: copy(loaded), primary: loadedPrimary }
+          run(luaFor(mons, primary, false) + focusLua(primary), "apply")
+        }
+        function revert() {
+          countdown = 0
+          if (!backup) return
+          dirty = false
+          run(luaFor(backup.mons, backup.primary, true) + focusLua(backup.primary), "revert")
+          backup = null
+        }
+        function keep() {
+          countdown = 0
+          backup = null
+          dirty = false
+          saveProc.environment = ({ QS_DISPLAYS: "-- Generado por el menú de pantallas de la barra (Quickshell).\n"
+              + "-- Lo carga ~/.config/hypr/hyprland.lua; bórralo para volver a host.nix.\n"
+              + luaFor(mons, primary, false) + "return \"" + primary + "\"\n" })
+          saveProc.running = true
+        }
+
+        Process {
+          id: loadProc
+          command: ["sh", "-c", "hyprctl monitors -j; echo '@@'; sed -n 's/^return \"\\(.*\\)\"$/\\1/p' \"$HOME/.config/hypr/monitors.lua\" 2>/dev/null"]
+          stdout: StdioCollector {
+            onStreamFinished: {
+              var parts = this.text.split("@@")
+              try { disp.parse(parts[0], (parts[1] || "").trim()) }
+              catch (e) { disp.err = "Could not read the displays" }
+            }
+          }
+        }
+
+        Process {
+          id: evalProc
+          property string kind: ""
+          stdout: StdioCollector {
+            onStreamFinished: {
+              var out = this.text.trim()
+              if (out === "ok") {
+                disp.err = ""
+                if (evalProc.kind === "apply") { disp.dirty = false; disp.countdown = 15 }
+              } else {
+                disp.err = out.replace(/^.*?:\d+: /, "") || "Hyprland rejected the settings"
+                // Puede haberse aplicado a medias: volver a lo de antes
+                if (evalProc.kind === "apply" && disp.backup) {
+                  var b = disp.backup
+                  disp.backup = null
+                  Quickshell.execDetached(["hyprctl", "eval", disp.luaFor(b.mons, b.primary, true)])
+                }
+              }
+              reloadTimer.restart()
+            }
+          }
+        }
+
+        Process {
+          id: saveProc
+          command: ["sh", "-c", "mkdir -p \"$HOME/.config/hypr\" && f=\"$HOME/.config/hypr/monitors.lua\" && printf '%s' \"$QS_DISPLAYS\" > \"$f.tmp\" && mv \"$f.tmp\" \"$f\""]
+          onExited: (code) => { if (code !== 0) disp.err = "Could not save the settings" }
+        }
+
+        // Releer tras aplicar: Hyprland puede ajustar la escala o el modo
+        Timer { id: reloadTimer; interval: 600; onTriggered: disp.load() }
+
+        Timer {
+          interval: 1000
+          repeat: true
+          running: disp.countdown > 0
+          onTriggered: { disp.countdown--; if (disp.countdown === 0) disp.revert() }
+        }
+
+        // Se conecta o desconecta una pantalla: releer
+        Connections {
+          target: Hyprland.monitors
+          function onValuesChanged() { disp.load() }
+        }
+      }
 
       // ---- Menú de apagado ----
       // Pantalla en la que está abierto ("" = cerrado). El atajo SUPER+ESC y el botón
@@ -394,6 +654,88 @@ in
         }
       }
 
+      // Fila "etiqueta  ‹ valor ›": flechas, clic en el valor o rueda para cambiar de opción
+      component Stepper: RowLayout {
+        id: st
+        property string label: ""
+        property var labels: []        // texto de cada opción
+        property int index: 0
+        signal picked(int i)
+
+        function step(d) {
+          var n = st.index + d
+          if (n >= 0 && n < st.labels.length) st.picked(n)
+        }
+
+        Layout.fillWidth: true
+        spacing: 4
+        BarText { text: st.label; color: root.fgDim; Layout.fillWidth: true }
+        Item {
+          implicitWidth: 18
+          implicitHeight: 22
+          BarText {
+            anchors.centerIn: parent
+            text: "‹"
+            font.pixelSize: root.fontSize + 4
+            color: st.index > 0 ? root.fg : root.muted
+          }
+          Clickable { onClicked: st.step(-1) }
+        }
+        Item {
+          Layout.preferredWidth: 110
+          implicitHeight: 22
+          BarText {
+            anchors.centerIn: parent
+            text: st.labels[st.index] || ""
+          }
+          MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: (mouse) => st.step(mouse.button === Qt.RightButton ? -1 : 1)
+            onWheel: (wheel) => st.step(wheel.angleDelta.y > 0 ? -1 : 1)
+          }
+        }
+        Item {
+          implicitWidth: 18
+          implicitHeight: 22
+          BarText {
+            anchors.centerIn: parent
+            text: "›"
+            font.pixelSize: root.fontSize + 4
+            color: st.index < st.labels.length - 1 ? root.fg : root.muted
+          }
+          Clickable { onClicked: st.step(1) }
+        }
+      }
+
+      // Botón de opción (activo = relleno)
+      component Chip: Rectangle {
+        id: chip
+        property string label: ""
+        property bool active: false
+        signal clicked()
+
+        implicitWidth: chipText.implicitWidth + 14
+        implicitHeight: 22
+        radius: 4
+        color: chip.active ? root.fg : chipMouse.containsMouse ? root.muted : root.bgAlt
+        BarText {
+          id: chipText
+          anchors.centerIn: parent
+          text: chip.label
+          color: chip.active ? root.bg : root.fg
+          font.bold: chip.active
+        }
+        MouseArea {
+          id: chipMouse
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: chip.clicked()
+        }
+      }
+
       Variants {
         model: Quickshell.screens
 
@@ -488,6 +830,243 @@ in
             anchors.verticalCenter: parent.verticalCenter
             spacing: 16
 
+            // Pantallas (clic = menú de resolución, frecuencia, escala y posición)
+            Item {
+              id: monItem
+              implicitWidth: monText.implicitWidth
+              implicitHeight: root.barHeight
+              BarText {
+                id: monText
+                anchors.verticalCenter: parent.verticalCenter
+                text: "󰍹"
+              }
+              Clickable {
+                onClicked: {
+                  if (!monPopup.visible) { disp.screenName = bar.screen.name; disp.load() }
+                  monPopup.visible = !monPopup.visible
+                }
+              }
+
+              // Al cambiar de modo la pantalla puede cerrar el menú: mientras se espera la
+              // confirmación, se vuelve a abrir para que se vea la cuenta atrás.
+              Connections {
+                target: disp
+                function onCountdownChanged() {
+                  if (disp.countdown > 0 && disp.screenName === bar.screen.name) monPopup.visible = true
+                }
+              }
+
+              PopupWindow {
+                id: monPopup
+                visible: false
+                color: "transparent"
+                anchor.item: monItem
+                anchor.rect.x: monItem.width
+                anchor.rect.y: monItem.height + 4
+                anchor.gravity: Edges.Bottom | Edges.Left
+                implicitWidth: 340
+                implicitHeight: monCol.implicitHeight + 20
+
+                readonly property int ci: Math.max(0, Math.min(disp.sel, disp.mons.length - 1))
+                readonly property var cur: disp.mons.length ? disp.mons[ci] : null
+                readonly property bool isPrimary: cur !== null && cur.name === disp.primary
+
+                HyprlandFocusGrab {
+                  windows: [monPopup]
+                  active: monPopup.visible
+                  onCleared: if (disp.countdown === 0) monPopup.visible = false
+                }
+
+                Rectangle {
+                  anchors.fill: parent
+                  color: root.bg
+                  border.color: root.bgAlt
+                  border.width: 1
+                  radius: 6
+
+                  ColumnLayout {
+                    id: monCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 10
+                    spacing: 6
+
+                    BarText { text: "Displays"; font.bold: true }
+                    BarText {
+                      visible: disp.mons.length === 0
+                      text: "No displays found"
+                      color: root.muted
+                    }
+
+                    // Vista de la distribución (clic en una pantalla para elegirla)
+                    Item {
+                      id: preview
+                      visible: disp.mons.length > 0
+                      Layout.fillWidth: true
+                      implicitHeight: 110
+                      readonly property var box: {
+                        var w = 0, h = 0
+                        for (var k in disp.pos) {
+                          w = Math.max(w, disp.pos[k].x + disp.pos[k].w)
+                          h = Math.max(h, disp.pos[k].y + disp.pos[k].h)
+                        }
+                        return { w: w, h: h }
+                      }
+                      readonly property real f: box.w > 0 && box.h > 0 ? Math.min((width - 4) / box.w, (height - 4) / box.h) : 0
+                      readonly property real ox: (width - box.w * f) / 2
+                      readonly property real oy: (height - box.h * f) / 2
+
+                      Repeater {
+                        model: disp.mons
+                        Rectangle {
+                          id: monRect
+                          required property var modelData
+                          required property int index
+                          readonly property var p: disp.pos[modelData.name]
+                          readonly property bool chosen: index === monPopup.ci
+                          visible: p !== undefined
+                          x: p ? preview.ox + p.x * preview.f + 1 : 0
+                          y: p ? preview.oy + p.y * preview.f + 1 : 0
+                          width: p ? Math.max(0, p.w * preview.f - 2) : 0
+                          height: p ? Math.max(0, p.h * preview.f - 2) : 0
+                          radius: 3
+                          color: monRect.chosen ? root.bgAlt : root.bg
+                          border.width: monRect.chosen ? 2 : 1
+                          border.color: monRect.chosen ? root.fg : root.muted
+                          clip: true
+
+                          Column {
+                            anchors.centerIn: parent
+                            BarText {
+                              anchors.horizontalCenter: parent.horizontalCenter
+                              text: monRect.modelData.name
+                              color: monRect.chosen ? root.fg : root.fgDim
+                              font.bold: monRect.chosen
+                            }
+                            BarText {
+                              anchors.horizontalCenter: parent.horizontalCenter
+                              visible: disp.mons.length > 1 && monRect.modelData.name === disp.primary
+                              text: "primary"
+                              color: root.muted
+                            }
+                          }
+                          Clickable { onClicked: disp.sel = monRect.index }
+                        }
+                      }
+                    }
+
+                    BarText {
+                      visible: monPopup.cur !== null
+                      Layout.fillWidth: true
+                      elide: Text.ElideRight
+                      text: monPopup.cur ? monPopup.cur.name + "  ·  " + monPopup.cur.desc : ""
+                      color: root.fgDim
+                    }
+
+                    Stepper {
+                      visible: monPopup.cur !== null
+                      label: "Resolution"
+                      labels: monPopup.cur ? monPopup.cur.resList : []
+                      index: monPopup.cur ? monPopup.cur.resList.indexOf(monPopup.cur.res) : 0
+                      onPicked: (i) => disp.set(monPopup.ci, "res", monPopup.cur.resList[i])
+                    }
+                    Stepper {
+                      visible: monPopup.cur !== null
+                      readonly property var opts: monPopup.cur ? monPopup.cur.hzMap[monPopup.cur.res] : []
+                      label: "Refresh rate"
+                      labels: opts.map(function (h) { return disp.hzLabel(h) })
+                      index: monPopup.cur ? opts.indexOf(monPopup.cur.hz) : 0
+                      onPicked: (i) => disp.set(monPopup.ci, "hz", opts[i])
+                    }
+                    Stepper {
+                      visible: monPopup.cur !== null
+                      readonly property var opts: {
+                        var o = disp.scaleOptions.slice()
+                        if (monPopup.cur && o.indexOf(monPopup.cur.scale) === -1) {
+                          o.push(monPopup.cur.scale)
+                          o.sort(function (a, b) { return a - b })
+                        }
+                        return o
+                      }
+                      label: "Scale"
+                      labels: opts.map(function (s) { return disp.scaleLabel(s) })
+                      index: monPopup.cur ? opts.indexOf(monPopup.cur.scale) : 0
+                      onPicked: (i) => disp.set(monPopup.ci, "scale", opts[i])
+                    }
+
+                    // Lado respecto a la principal (solo con varias pantallas)
+                    RowLayout {
+                      visible: disp.mons.length > 1 && monPopup.cur !== null && !monPopup.isPrimary
+                      Layout.fillWidth: true
+                      spacing: 4
+                      BarText { text: "Position"; color: root.fgDim; Layout.fillWidth: true }
+                      Repeater {
+                        model: ["left", "above", "below", "right"]
+                        Chip {
+                          required property string modelData
+                          label: disp.relNames[modelData]
+                          active: monPopup.cur !== null && monPopup.cur.rel === modelData
+                          onClicked: disp.set(monPopup.ci, "rel", modelData)
+                        }
+                      }
+                    }
+                    BarText {
+                      visible: disp.mons.length > 1 && monPopup.cur !== null && !monPopup.isPrimary
+                      Layout.alignment: Qt.AlignRight
+                      text: "of " + disp.primary
+                      color: root.muted
+                    }
+                    RowLayout {
+                      visible: disp.mons.length > 1 && monPopup.cur !== null
+                      Layout.fillWidth: true
+                      BarText { text: "Primary display"; color: root.fgDim; Layout.fillWidth: true }
+                      Chip {
+                        label: monPopup.isPrimary ? "Primary" : "Make primary"
+                        active: monPopup.isPrimary
+                        onClicked: if (monPopup.cur) disp.setPrimary(monPopup.cur.name)
+                      }
+                    }
+
+                    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: root.bgAlt }
+
+                    BarText {
+                      visible: disp.err !== ""
+                      Layout.fillWidth: true
+                      wrapMode: Text.Wrap
+                      text: disp.err
+                      color: "${h.bright_foreground}"
+                    }
+                    BarText {
+                      visible: disp.countdown > 0
+                      Layout.fillWidth: true
+                      wrapMode: Text.Wrap
+                      text: "Keep these settings? Reverting in " + disp.countdown + " s"
+                    }
+                    RowLayout {
+                      Layout.fillWidth: true
+                      spacing: 6
+                      Item { Layout.fillWidth: true }
+                      SmallButton { visible: disp.countdown > 0; label: "Revert"; onClicked: disp.revert() }
+                      SmallButton { visible: disp.countdown > 0; label: "Keep"; onClicked: disp.keep() }
+                      SmallButton {
+                        visible: disp.countdown === 0
+                        enabled: disp.dirty
+                        label: "Reset"
+                        onClicked: disp.reset()
+                      }
+                      SmallButton {
+                        visible: disp.countdown === 0
+                        enabled: disp.dirty
+                        label: "Apply"
+                        onClicked: disp.apply()
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
             // Red (clic = menú Wi-Fi, clic derecho = activar/desactivar Wi-Fi)
             Item {
               id: netItem
@@ -498,8 +1077,8 @@ in
                 anchors.verticalCenter: parent.verticalCenter
                 color: root.netType === "" ? root.muted : root.fg
                 text: root.netType === "" ? "  off"
-                    : root.netType === "wifi" ? "  " + root.netName
-                    : "  " + root.netName
+                    : root.netType === "wifi" ? ""
+                    : ""
               }
               Clickable {
                 onClicked: function (mouse) {
