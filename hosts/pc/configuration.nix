@@ -1,5 +1,5 @@
 # Sistema: solo lo propio del PC (CPU Intel, GPU AMD + iGPU Intel). Lo común está en ../../modules/common.nix
-{ ... }:
+{ lib, ... }:
 
 {
   imports = [
@@ -16,4 +16,17 @@
   services.power-profiles-daemon.enable = true;
 
   programs.steam.enable = false; # pon true si quieres Steam
+
+  # ---------------------------------------------------------------- KDE Plasma
+  # Solo en el PC: Plasma 6 además de Hyprland (el portátil sigue solo con Hyprland).
+  # SDDM sustituye a greetd/tuigreet aquí y deja elegir sesión: Plasma o Hyprland (uwsm).
+  services.desktopManager.plasma6.enable = true;
+  services.displayManager.sddm = {
+    enable = true;
+    wayland.enable = true;
+  };
+  services.displayManager.defaultSession = "plasma";
+  services.greetd.enable = lib.mkForce false;
+  # Desbloquear gnome-keyring al entrar también desde SDDM (lo usan las apps en Hyprland)
+  security.pam.services.sddm.enableGnomeKeyring = true;
 }

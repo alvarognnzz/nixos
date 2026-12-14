@@ -60,6 +60,10 @@ in
   networking.networkmanager.enable = true;
   networking.firewall.enable = true;
 
+  # Cloudflare WARP (por los bloqueos de IPs de Cloudflare de LaLiga).
+  # Primera vez: `warp-cli registration new`; luego `warp-cli connect` / `disconnect`.
+  services.cloudflare-warp.enable = true;
+
   # ---------------------------------------------------------------- Idioma / hora
   time.timeZone = vars.timezone;
   i18n.defaultLocale = vars.locale;

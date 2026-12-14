@@ -36,6 +36,7 @@
         wallpaper = theme.wallpaper;
         monitors = [ ];
         keymap = vars.keymap;        # distribución de teclado (Hyprland y consola)
+        xkbLayout = null;            # solo Hyprland, si difiere de keymap (p. ej. "eu" = EurKEY)
       };
 
       # Una máquina = módulos comunes + hosts/<nombre>/ + home-manager.

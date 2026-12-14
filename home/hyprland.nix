@@ -108,6 +108,8 @@ ${lib.concatMapStrings (m: lib.concatImapStrings (i: ws: "    " + ''
     hl.env("XCURSOR_THEME", "Adwaita")
     hl.env("GDK_BACKEND", "wayland,x11,*")
     hl.env("QT_QPA_PLATFORM", "wayland;xcb")
+    hl.env("QT_QPA_PLATFORMTHEME", "gtk3")
+    hl.env("QT_STYLE_OVERRIDE", "adwaita-dark")
     hl.env("MOZ_ENABLE_WAYLAND", "1")
     hl.env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
 
@@ -189,7 +191,7 @@ ${lib.concatMapStrings (m: lib.concatImapStrings (i: ws: "    " + ''
     -------------------------------------------------------------- Teclado / touchpad
     hl.config({
       input = {
-        kb_layout = "${host.keymap}",
+        kb_layout = "${if host.xkbLayout != null then host.xkbLayout else host.keymap}",
         kb_options = "compose:caps",
         repeat_rate = 40,
         repeat_delay = 250,
@@ -219,6 +221,11 @@ ${lib.concatMapStrings (m: lib.concatImapStrings (i: ws: "    " + ''
     hl.window_rule({
       name = "float-utilities",
       match = { class = "^(org.pulseaudio.pavucontrol|nm-connection-editor|.blueman-manager-wrapped|blueman-manager|xdg-desktop-portal-gtk|imv|org.gnome.Calculator)$" },
+      float = true,
+    })
+    hl.window_rule({
+      name = "float-godot-games",
+      match = { class = "^(Dark Fantasy)$" },
       float = true,
     })
 

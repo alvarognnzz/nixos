@@ -27,4 +27,6 @@
 
   # Distribución de teclado (Hyprland y consola). Por defecto, la de vars en flake.nix.
   keymap = "us";
+  # EurKEY en Hyprland (AltGr+n = ñ, AltGr+' y vocal = tilde). La consola sigue en "us".
+  xkbLayout = "eu";
 }

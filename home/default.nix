@@ -18,6 +18,9 @@ in
 
   # ------------------------------------------------------------ Aplicaciones
   home.packages = with pkgs; [
+    # Estilo Qt adwaita-dark (se activa solo en Hyprland, ver bloque qt más abajo)
+    adwaita-qt
+    adwaita-qt6
     # Navegadores y apps
     chromium
     firefox
@@ -30,6 +33,8 @@ in
     imv
     qbittorrent
     audacity
+    lutris
+    umu-launcher # Lutris lo usa para ejecutar juegos con Proton
 
     # Terminal y CLI (gh se instala con programs.gh)
     eza
@@ -73,7 +78,13 @@ in
   programs.starship.enable = true;
   programs.zoxide.enable = true;
   programs.fzf.enable = true;
-  programs.git.enable = true;
+  programs.git = {
+    enable = true;
+    settings.user = {
+      name = "alvarognnzz";
+      email = "alvgonz.ojeda@gmail.com";
+    };
+  };
   # gh como gestor de credenciales de git (el config de git es de solo lectura,
   # así que `gh auth setup-git` no puede escribirlo)
   programs.gh = {
@@ -194,11 +205,9 @@ in
     gtk-theme = "Adwaita-dark";
     icon-theme = c.iconTheme;
   };
-  qt = {
-    enable = true;
-    platformTheme.name = "gtk3";
-    style.name = "adwaita-dark";
-  };
+  # Tema Qt (gtk3 + adwaita-dark) solo dentro de Hyprland: las variables van en hl.env
+  # (home/hyprland.nix). No usar qt.platformTheme aquí: lo exporta a todas las sesiones y con
+  # QT_QPA_PLATFORMTHEME=gtk3 kwin_wayland muere ("cannot open display") y Plasma no arranca.
   home.pointerCursor = {
     name = "Adwaita";
     package = pkgs.adwaita-icon-theme;
